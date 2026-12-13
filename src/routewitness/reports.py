@@ -19,15 +19,14 @@ def sanitize(source: Incident) -> Incident:
     Timestamps remain because incident correlation requires them.
     """
     result = source.model_copy(deep=True)
-    identifiers: dict[str, str] = {}
+    identifiers: dict[str, dict[str, str]] = defaultdict(dict)
 
     def alias(value: str, category: str) -> str:
-        key = category + ":" + value
-        if key not in identifiers:
-            identifiers[key] = (
-                f"{category}-{1 + sum(k.startswith(category + ':') for k in identifiers)}"
-            )
-        return identifiers[key]
+        # Keep numbering stable within each namespace, without rescanning earlier aliases.
+        aliases = identifiers[category]
+        if value not in aliases:
+            aliases[value] = f"{category}-{len(aliases) + 1}"
+        return aliases[value]
 
     allowed_symptoms = {
         "interface-down",
@@ -201,7 +200,7 @@ def timeline_csv(incident: Incident) -> str:
 CSS = """
 :root {color-scheme:light dark;--bg:#fafafa;--fg:#202124;--muted:#62656b;--line:#d2d5da;--ok:#367b56;--fail:#c24439;--unknown:#95979a;--accent:#84662a}
 @media(prefers-color-scheme:dark){:root{--bg:#17191c;--fg:#e4e6e9;--muted:#a0a5ad;--line:#41464e;--ok:#72ba91;--fail:#f47d72;--unknown:#646a73;--accent:#d8b56d}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:28px}header{border-bottom:2px solid var(--fg);padding-bottom:16px}h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 10px}h3{font-size:14px}p{margin:8px 0}.muted,small{color:var(--muted)}code,pre,.mono,th{font-family:ui-monospace,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted)}.scroll{overflow-x:auto}svg{display:block;width:100%;height:180px}.timeline-layout{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px}.lane-labels{padding-top:25px;font:12px ui-monospace,monospace}.lane-labels span{display:block;height:29px;line-height:19px}.time-axis{display:flex;justify-content:space-between;font:11px ui-monospace,monospace;color:var(--muted);margin-right:4.762%}svg text{fill:var(--fg);font:12px ui-monospace,monospace}.ok{fill:var(--ok)}.fail{fill:var(--fail)}.unknown{fill:var(--unknown)}.anomaly{fill:var(--accent)}.rule{stroke:var(--fg);stroke-dasharray:4 3}.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.tag{font:12px ui-monospace,monospace;border:1px solid var(--line);padding:3px 7px;display:inline-block}li{margin-bottom:5px}footer{margin-top:28px;border-top:1px solid var(--line);padding-top:12px}@media(max-width:650px){.timeline-layout{grid-template-columns:86px minmax(0,1fr);gap:6px}.lane-labels{font-size:11px}.time-axis{font-size:10px}main{padding:16px}.grid{grid-template-columns:1fr}}@media print{:root{--bg:white;--fg:black;--muted:#555;--line:#ccc}main{padding:0}details{display:block}svg{min-width:0}}
+*{box-sizing:border-box}h1,code,.mono{overflow-wrap:anywhere}.grid>*{min-width:0}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:28px}header{border-bottom:2px solid var(--fg);padding-bottom:16px}h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 10px}h3{font-size:14px}p{margin:8px 0}.muted,small{color:var(--muted)}code,pre,.mono,th{font-family:ui-monospace,monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted)}.scroll{overflow-x:auto}svg{display:block;width:100%;height:180px}.timeline-layout{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px}.lane-labels{padding-top:25px;font:12px ui-monospace,monospace}.lane-labels span{display:block;height:29px;line-height:19px}.time-axis{display:flex;justify-content:space-between;font:11px ui-monospace,monospace;color:var(--muted);margin-right:4.762%}svg text{fill:var(--fg);font:12px ui-monospace,monospace}.ok{fill:var(--ok)}.fail{fill:var(--fail)}.unknown{fill:var(--unknown)}.anomaly{fill:var(--accent)}.rule{stroke:var(--fg);stroke-dasharray:4 3}.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.tag{font:12px ui-monospace,monospace;border:1px solid var(--line);padding:3px 7px;display:inline-block}li{margin-bottom:5px}footer{margin-top:28px;border-top:1px solid var(--line);padding-top:12px}@media(max-width:650px){.timeline-layout{grid-template-columns:86px minmax(0,1fr);gap:6px}.lane-labels{font-size:11px}.time-axis{font-size:10px}main{padding:16px}.grid{grid-template-columns:1fr}}@media print{:root{--bg:white;--fg:black;--muted:#555;--line:#ccc}main{padding:0}details{display:block}svg{min-width:0}}
 """
 
 
@@ -320,7 +319,7 @@ def html_report(incident: Incident) -> str:
 <p class="muted">Green: successful · Red: failed · Gray: unknown/unconfigured · Amber: latency anomaly. Dashed markers: start, detection, end. Time axis begins at first retained sample.</p></section>
 <section><h2>Likely failure domain</h2><p>{esc(d.verdict)} This is evidence-based inference, not proof of responsibility.</p>
 <div class="grid"><div><h3>Evidence for</h3>{items(d.evidence_for)}</div><div><h3>Evidence against</h3>{items(d.evidence_against)}<h3>Unknowns</h3>{items(d.unknowns)}</div></div><h3>Recommended next checks</h3>{items(d.recommended_next_checks)}</section>
-<section><h2>Gateway · Internet reachability · DNS · Service</h2><p class="muted">Statistics cover all retained samples, including prehistory/recovery. TCP loss is failed connection attempts, not measured wire packet loss. Jitter is mean consecutive latency difference.</p><div class="scroll"><table><thead><tr><th>Probe</th><th>Failure rate</th><th>Unknown</th><th>Median ms</th><th>p95 ms</th><th>Jitter ms</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></section>
+<section><h2>Gateway · Internet reachability · DNS · Service</h2><p class="muted">Statistics cover all retained samples, including prehistory/recovery. TCP loss is failed connection attempts, not measured wire packet loss. Jitter is mean consecutive latency difference.</p><div class="scroll" tabindex="0" role="region" aria-label="Probe statistics"><table><thead><tr><th>Probe</th><th>Failure rate</th><th>Unknown</th><th>Median ms</th><th>p95 ms</th><th>Jitter ms</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></section>
 <section><h2>Path observations</h2>{"".join("<pre>" + esc(p) + "</pre>" for p in paths) or '<p class="muted">Path evidence unavailable or disabled.</p>'}</section>
 <section><h2>Network changes</h2>{items(changes)}</section>
 <section><h2>Recovery</h2><p>Status: {esc(incident.status)}. End: {esc(incident.end.isoformat()) if incident.end else "not established"}. Healthy post-event samples remain in the timeline; interrupted recordings do not establish recovery.</p></section>

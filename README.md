@@ -67,6 +67,13 @@ Recovered/end: 2026-09-13T21:43:36+00:00
 
 High confidence means the recorded pattern strongly matches a diagnosis rule. It does **not** prove an ISP is at fault.
 
+### Copy a report as JSON
+
+`routewitness show 20260913T214324Z-00000018 --data-dir ./routewitness-demo --sanitized --json`
+prints the same data as `shareable.json` without regenerating any files. The normal
+`show --json` output contains **raw local evidence**. Check timestamps, incident IDs
+and context before sharing even a sanitized copy.
+
 ## Commands
 
 | Command | Purpose |

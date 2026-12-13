@@ -20,11 +20,17 @@ def combine(probes: Iterable[Probe]) -> State:
 
 
 def operators(sample: Sample) -> dict[str, State]:
-    names = {p.operator for p in sample.probes if p.layer == "internet"}
-    return {
-        name: combine(p for p in sample.probes if p.layer == "internet" and p.operator == name)
-        for name in names
-    }
+    # One pass: ok wins, all failures mean fail, otherwise evidence is unknown.
+    result: dict[str, State] = {}
+    for probe in sample.probes:
+        if probe.layer != "internet":
+            continue
+        previous = result.get(probe.operator)
+        if previous is None or probe.state == "ok":
+            result[probe.operator] = probe.state
+        elif previous == "fail" and probe.state == "unknown":
+            result[probe.operator] = "unknown"
+    return result
 
 
 def layer(sample: Sample, name: str) -> State:
@@ -211,14 +217,23 @@ def classify(samples: list[Sample]) -> Diagnosis:
         f"Gateway reachable in {gateway_ok}/{n} examined rounds.",
         f"Local interface reported up in {up}/{n} examined rounds.",
     ]
-    for name in sorted({p.operator for s in examined for p in s.probes if p.layer == "internet"}):
-        measured = [operators(s).get(name, "unknown") for s in examined]
-        known = [x for x in measured if x != "unknown"]
-        if known:
-            for_lines.append(
-                f"{name}: {known.count('fail')}/{len(known)} failed reachability rounds "
-                f"({100 * known.count('fail') / len(known):.0f}% probe loss)."
-            )
+    known_counts: Counter[str] = Counter()
+    failed_counts: Counter[str] = Counter()
+    independent_success = False
+    for sample in examined:
+        states = operators(sample)
+        independent_success |= list(states.values()).count("ok") >= 2
+        for name, state in states.items():
+            if state != "unknown":
+                known_counts[name] += 1
+                if state == "fail":
+                    failed_counts[name] += 1
+    for name in sorted(known_counts):
+        failed, known = failed_counts[name], known_counts[name]
+        for_lines.append(
+            f"{name}: {failed}/{known} failed reachability rounds "
+            f"({100 * failed / known:.0f}% probe loss)."
+        )
     unknowns = sorted(
         {g for s in samples for g in s.network.gaps}
         | {
@@ -238,7 +253,7 @@ def classify(samples: list[Sample]) -> Diagnosis:
     against: list[str] = []
     if gateway_ok:
         against.append("A responding gateway argues against a complete local-link outage.")
-    if any(list(operators(s).values()).count("ok") >= 2 for s in examined):
+    if independent_success:
         against.append(
             "Independent IP successes argue against a continuous general Internet outage."
         )

@@ -84,6 +84,10 @@ class Config(Model):
             raise ValueError("endpoints must have distinct operator labels")
         if len({e.ipv4 for e in self.endpoints}) != len(self.endpoints):
             raise ValueError("endpoints must have distinct addresses")
+        if self.family != "4" and len(
+            {ipaddress.IPv6Address(e.ipv6) for e in self.endpoints}
+        ) != len(self.endpoints):
+            raise ValueError("endpoints must have distinct IPv6 addresses")
         if len(self.dns_names) < 2:
             raise ValueError("at least two distinct DNS names required")
         return self

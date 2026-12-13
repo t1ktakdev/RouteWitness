@@ -71,6 +71,12 @@ def parser() -> argparse.ArgumentParser:
             )
         if name in {"show", "report"}:
             cmd.add_argument("incident_id")
+        if name == "show":
+            cmd.add_argument(
+                "--sanitized",
+                action="store_true",
+                help="with --json, emit the shareable projection instead of raw evidence",
+            )
         if name == "report":
             cmd.add_argument(
                 "--open", action="store_true", help="open the local report in your browser"
@@ -197,9 +203,9 @@ def execute(args: argparse.Namespace) -> int:
                 print(warning, file=sys.stderr)
     elif command == "show":
         incident = store.load(args.incident_id)
-        output(
-            incident.model_dump(mode="json") if as_json else terminal(sanitize(incident)), as_json
-        )
+        if not as_json or args.sanitized:
+            incident = sanitize(incident)
+        output(incident.model_dump(mode="json") if as_json else terminal(incident), as_json)
     elif command == "report":
         incident = store.load(args.incident_id)
         directory = store.location(incident.id)
